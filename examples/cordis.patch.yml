@@ -1,0 +1,8 @@
+# The profile must already mount @deepseek-ai/dsh-compaction-image-offload.
+# Install this package into the profile before applying this example.
+- insert:
+    - id: claude-image-recovery
+      name: dsh-claude-image-recovery
+      config:
+        providers:
+          - klaude-cl
