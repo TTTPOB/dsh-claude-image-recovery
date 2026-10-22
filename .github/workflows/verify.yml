@@ -1,0 +1,59 @@
+name: Verify package
+on:
+  workflow_call:
+permissions:
+  contents: read
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+  npm_config_verify_deps_before_run: 'false'
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: plugin
+          persist-credentials: false
+      - name: Read pinned source baseline
+        id: baseline
+        working-directory: plugin
+        run: |
+          node --input-type=module -e 'import fs from "node:fs"; const p=JSON.parse(fs.readFileSync(".github/source-baseline.json")); for (const k of ["repository","commit"]) fs.appendFileSync(process.env.GITHUB_OUTPUT, k+"="+p[k]+"\n")'
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ steps.baseline.outputs.repository }}
+          ref: ${{ steps.baseline.outputs.commit }}
+          path: deepseek-harness
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install pinned source-test dependencies without lifecycle scripts
+        working-directory: deepseek-harness
+        run: pnpm --filter @deepseek-ai/dsh-root --filter @deepseek-ai/dsh-agent-loop-testkit... --filter @deepseek-ai/dsh-attachment-local... --filter @deepseek-ai/dsh-llm-retry... --filter @deepseek-ai/dsh-compaction-image-offload... --filter @deepseek-ai/cordis-plugin-include... install --frozen-lockfile --ignore-scripts
+      - name: Build only vendor declaration dependencies
+        working-directory: deepseek-harness
+        run: pnpm exec tsc -b vendor/include/tsconfig.json
+      - name: Install frozen plugin build dependencies
+        working-directory: plugin
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Verify source behavior, types, and distributable
+        working-directory: plugin
+        run: |
+          pnpm test
+          pnpm typecheck
+          pnpm pack --pack-destination .scratch/release
+          node tests/verify-package.mjs
+          cd .scratch/release
+          sha256sum dsh-claude-image-recovery-*.tgz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-package
+          path: |
+            plugin/.scratch/release/*.tgz
+            plugin/.scratch/release/SHA256SUMS
+          if-no-files-found: error
