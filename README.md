@@ -20,7 +20,7 @@ image_repair_required: CGW_IMAGE_REPAIR_V1:{"version":1,"reason":"image_dimensio
 
 也支持直连 SDK 的完整 JSON error envelope（可有精确的 422 空格前缀），要求 error.type=invalid_request_error、error.code=image_repair_required、error.message 以 CGW_IMAGE_REPAIR_V1: 开头。解析仅接受完整 JSON，不从混杂文字中搜索片段。输入上限 65,536 字符，最多 256 个非空目标；版本、身份域、正整数尺寸、超过上限的图片、MIME 和 SHA256 均验证。错误缺少 marker、unavailable、空目标或被截断时不修复。
 
-经 sub2api 等代理时优先使用 SSE：response.error.message 必须保留，自定义错误透传规则不能替换它。直接 HTTP 422 可能被代理净化成通用错误；本插件不承诺被净化后的非流请求可恢复。Gateway 的 marker 消息应保持在其约定的 3500 ASCII 字符内，以避开 Pi 的错误截断。
+经 sub2api 等代理时优先使用 SSE：response.error.message 必须保留，且不能有自定义错误透传规则命中并改写此失败响应。规则即使保留 message，也可能改成缺少原 code 的 upstream_error JSON，不在本插件的主要 SSE 接入保证内。直接 HTTP 422 可能被代理净化成通用错误；本插件不承诺被净化后的非流请求可恢复。Gateway 的 marker 消息应保持在其约定的 3500 ASCII 字符内，以避开 Pi 的错误截断。
 
 ## 图片选择与持久性
 
