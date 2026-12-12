@@ -32,7 +32,7 @@ provider 来自失败请求事件，model 来自已经写入的 session.requestH
 
 ## 开发与验证
 
-本仓库使用 pnpm 11.28.5 与 Node 24。构建依赖使用固定发布版本和冻结 lockfile，不依赖本地 link:。开发用 Session 固定到已有 daily-driver-v0.2.1-rc.1-fork1 Release tarball，其他 DSH 构建依赖为 0.2.1-rc.1；这不强制运行时使用 fork Session。运行时 peer 必须提供 image/offload 投影、messageProjections、imageRequestTarget 与 readImageRequest API，版本范围不替代 API 检查。源码测试的固定仓库与提交见 [.github/source-baseline.json](.github/source-baseline.json)。
+本仓库使用 pnpm 11.28.5 和 Node 24.22.3。运行时 peer、构建与测试使用 npm 正式发布的 DSH 0.3.0-rc.1。测试直接加载发布包，不需要相邻源码仓库或 fork 版 Session。
 
 ~~~sh
 NODE_OPTIONS=--max-old-space-size=4096 pnpm install --frozen-lockfile --ignore-scripts
@@ -41,17 +41,17 @@ NODE_OPTIONS=--max-old-space-size=4096 pnpm typecheck
 NODE_OPTIONS=--max-old-space-size=4096 pnpm build
 ~~~
 
-测试借用相邻 checkout 的只读源码 aliases 与 Vitest，DSH_SOURCE_ROOT 可覆盖测试源码根路径。干净 checkout 需要先安装工作流列出的限定测试依赖，再执行 pnpm exec tsc -b vendor/include/tsconfig.json 准备 vendor 类型；不需要 DSH 全仓构建。只运行本包测试，缓存和隔离附件目录位于本包忽略的 .scratch。测试含真实 Loader YAML、AgentLoop waterfall、Session 和原生 image/offload 投影；使用模拟模型而不访问真实模型。attachment-local 测试保存真实 PNG、生成实际请求版本、验证原文件不变，并从磁盘序列化的事件日志重放 offload。其他用例覆盖转码 MIME/摘要、多处相同图、非匹配图保留、取消、读失败和插件卸载。
+本包单 worker 运行 Vitest，隔离附件目录位于忽略的 `.scratch`。测试含真实 Loader YAML、AgentLoop waterfall、Session 和原生 image/offload 投影；使用模拟模型而不访问真实模型。attachment-local 测试保存真实 PNG、生成实际请求版本、验证原文件不变，并从磁盘序列化的事件日志重放 offload。其他用例覆盖转码 MIME/摘要、多处相同图、非匹配图保留、取消、读失败和插件卸载。
 
 构建导出 ESM dist/index.js 和类型声明；发布清单仅含 dist、README 和 examples。本项目不自动安装或修改真实 profile。
 
 ## CI 与发布
 
-[CI](.github/workflows/ci.yml) 在 main push 和面向 main 的 PR 上运行。[共享验证工作流](.github/workflows/verify.yml) 在 Ubuntu 24.04 runner 上 checkout 固定 DSH 提交，冻结安装测试闭包和插件构建依赖，仅编译 vendor/include 的依赖闭包，然后执行本包真实行为测试、严格源码类型检查、构建和 tarball 内容检查。它需要访问 npm 和固定 GitHub Release；不需要模型密钥、真实 profile 或 Host 服务。NODE_OPTIONS 限制为 4096 MiB。
+[CI](.github/workflows/ci.yml) 在 main push 和面向 main 的 PR 上运行。[共享验证工作流](.github/workflows/verify.yml) 在 Ubuntu 24.04 runner 上 冻结安装本包的测试和构建依赖，然后执行本包真实行为测试、严格源码类型检查、构建和 tarball 内容检查。它需要访问 npm；不需要模型密钥、真实 profile 或 Host 服务。NODE_OPTIONS 限制为 4096 MiB。
 
 [Release](.github/workflows/release.yml) 只响应 v* 标签：标签必须等于 package.json 的版本，提交必须在 main 历史中，且该提交必须已经有成功的 main push CI。Release 再运行共享验证，只上传该 CI 生成的 tarball 与 SHA256SUMS；已存在同名 Release 时拒绝覆盖。工作流不会自动打标签或推代码。
 
-首次发布顺序：将提交推入 main → 等待该提交 CI 成功 → 为同一提交创建并推送 v0.1.0 → 等待 Release 工作流。CI 尚未成功时推标签会使发布明确失败；可在 CI 成功后重跑失败任务，不移动标签。部署使用 Release 资产并验证 SHA256SUMS，不上传本地构建产物。
+发布顺序：将提交推入 main → 等待该提交 CI 成功 → 为同一提交创建并推送 与包版本一致的 v* 标签 → 等待 Release 工作流。CI 尚未成功时推标签会使发布明确失败；可在 CI 成功后重跑失败任务，不移动标签。部署使用 Release 资产并验证 SHA256SUMS，不上传本地构建产物。
 
 ## Model Experience
 

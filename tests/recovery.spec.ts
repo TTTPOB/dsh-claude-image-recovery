@@ -7,12 +7,12 @@ import sharp from 'sharp'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, mountAgentLoopTestDependencies, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { AttachmentId, AttachmentStore, ImageVariantId } from '@deepseek-ai/dsh-attachment'
 import type { ImageAttachmentRef, ImageRequestTarget, RequestImageAttachment, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { LlmAdapter, LlmError, createUserMessage, createToolResultMessage, ToolCallId, projectOffloadedImages, offloadedImageText } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk, ImageBlock } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { type Session, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import * as offload from '@deepseek-ai/dsh-compaction-image-offload'
 import * as recovery from '../src/index.ts'
 import { parseRepair } from '../src/protocol.ts'
@@ -46,7 +46,7 @@ class Adapter extends LlmAdapter {
   requests: GenerateOptions[] = []
   routes: string[][] = []
   message = errorText()
-  code = 'invalid_request_error'
+  code: 'INVALID_REQUEST' | 'SERVER' = 'INVALID_REQUEST'
   override imageRequestTarget(provider: string, model: string, ref: ImageAttachmentRef) {
     this.routes.push([provider, model])
     return super.imageRequestTarget(provider, model, ref)
@@ -60,6 +60,12 @@ class Adapter extends LlmAdapter {
   }
 }
 const contexts: Context[] = []
+async function replayContext() {
+  const ctx = new Context()
+  contexts.push(ctx)
+  await ctx.plugin(MemorySessionDataService)
+  return ctx
+}
 afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.dispose() })
 async function setup(providers = ['klaude-cl'], projection = true) {
   const ctx = new Context(); contexts.push(ctx)
@@ -67,7 +73,7 @@ async function setup(providers = ['klaude-cl'], projection = true) {
   await ctx.plugin(Images)
   if (projection) await ctx.plugin(offload)
   const fiber = await ctx.plugin(recovery, { providers })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   const adapter = new Adapter()
   ctx.llm.registerAdapter(['klaude-cl'], adapter)
   const agent = await ctx.agentLoop.create(SessionId('recovery'), { provider: 'klaude-cl', model: 'failed-model' })
@@ -105,10 +111,10 @@ describe('real AgentLoop, Session and native projection', () => {
     await mountAgentLoopTestDependencies(ctx)
     await ctx.plugin(LocalAttachmentStore, { dshHome: home })
     await loadRecovery(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     const source = await sharp({ create: { width: 64, height: 32, channels: 3, background: { r: 12, g: 34, b: 56 } } }).png().toBuffer()
     const ref = await ctx.attachments.saveImage({ data: source, mediaType: 'image/png' })
-    const target = { width: 22, height: 11, maxBytes: 4096 }
+    const target = { width: 22, height: 11, maxImageBytes: 4096, imageTargetBytes: 2048 }
     const request = await ctx.attachments.readImageRequest(ref, target)
     expect(hash(request.data)).not.toBe(hash(source))
     const adapter = new Adapter()
@@ -123,7 +129,10 @@ describe('real AgentLoop, Session and native projection', () => {
     expect(await readFile(ctx.attachments.imageHostPath(ref)!)).toEqual(source)
     const log = join(home, 'events.json')
     await writeFile(log, JSON.stringify(agent.session.snapshotEvents()))
-    const replay = Session.create(SessionId('disk-replay'), JSON.parse(await readFile(log, 'utf8')), undefined, undefined, ctx.sessions.messageProjections)
+    const replay = replaySessionFixture(await replayContext(), {
+      id: agent.id, header: agent.session.header, events: JSON.parse(await readFile(log, 'utf8')),
+      inheritedEventCount: SessionLogOffset(0), eventState: 'detached', projections: ctx.sessions.messageProjections,
+    })
     expect(marks(replay)).toEqual([true])
   })
   it('Loader YAML prioritizes repair over an earlier ordinary retry plugin', async () => {
@@ -131,7 +140,7 @@ describe('real AgentLoop, Session and native projection', () => {
     await mountAgentLoopTestDependencies(ctx)
     await ctx.plugin(Images)
     await loadRecovery(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     const adapter = new Adapter(); adapter.code = 'SERVER'
     ctx.llm.registerAdapter(['klaude-cl'], adapter)
     const agent = await ctx.agentLoop.create(SessionId('loader'), { provider: 'klaude-cl', model: 'failed-model' })
@@ -151,7 +160,10 @@ describe('real AgentLoop, Session and native projection', () => {
     expect(decisions(h.agent.session)[0]?.data.targets.map(t => t.imageIndexes)).toEqual([[0], [0, 2]])
     const raw = h.agent.session.snapshotEvents()
     expect(JSON.stringify(raw.filter(e => e.type === 'user/message' || e.type === 'tool/result'))).not.toContain('offloaded')
-    const replay = Session.create(SessionId('replay'), JSON.parse(JSON.stringify(raw)), undefined, undefined, h.ctx.sessions.messageProjections)
+    const replay = replaySessionFixture(await replayContext(), {
+      id: h.agent.id, header: h.agent.session.header, events: JSON.parse(JSON.stringify(raw)),
+      inheritedEventCount: SessionLogOffset(0), eventState: 'detached', projections: h.ctx.sessions.messageProjections,
+    })
     expect(marks(replay)).toEqual(marks(h.agent.session))
     expect((await h.images.readImage(image.attachment)).data).toEqual(original)
     const outgoing = projectOffloadedImages(h.adapter.requests[1]!.messages, offloadedImageText)
@@ -180,6 +192,17 @@ describe('real AgentLoop, Session and native projection', () => {
       expect(JSON.stringify(warn.mock.calls)).not.toContain('secret local path')
       expect(h.agent.session.snapshotEvents().find(e => e.type === 'turn/end')?.data).toMatchObject({ reason: { kind: 'error', error: { message: h.adapter.message } } })
     }
+  })
+  it('does not combine the digest of one reported image with the MIME type of another', async () => {
+    const h = await setup()
+    const item = payload().images[0]!
+    h.adapter.message = errorText({ ...payload(), images: [
+      { ...item, mime_type: 'image/png' }, { ...item, sha256: hash(original) },
+    ] })
+    await h.run()
+    expect(h.adapter.requests).toHaveLength(1)
+    expect(decisions(h.agent.session)).toHaveLength(0)
+    expect(marks(h.agent.session)).toEqual([false, false, false])
   })
   it('does not retry an already offloaded target on a repeated gateway failure', async () => {
     const h = await setup()
