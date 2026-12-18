@@ -5,7 +5,7 @@
 ## 启用
 
 1. Profile 必须挂载 @deepseek-ai/dsh-compaction-image-offload；这个原生插件注册持久的 image/offload message projection。只安装依赖包而未挂载插件不够。已有挂载时不要重复注册。
-2. 将本插件的构建包安装到同一 profile，并在用户维护的 patch 中使用 [配置示例](examples/cordis.patch.yml)。providers 必须显式配置；空数组禁用恢复。示例只启用 klaude-cl。
+2. 将本插件的构建包安装到同一 profile 并启用其 bundle（自带 `id: claude-image-recovery` 行，默认 `providers: []` 禁用恢复）。在用户维护的 patch 中按 `id` 覆盖即可，不要再写 `- insert:`；见 [配置示例](examples/cordis.patch.yml)（示例只启用 klaude-cl）。
 3. Gateway 和中间代理必须完整保留下面的机器错误。先在隔离 profile 验证，再自行部署到日常 profile。
 
 插件声明 agents、sessions、llm、attachments 注入依赖。恢复监听使用 Cordis prepend 优先级，先于普通 llm-retry 处理匹配的机器错误；不依赖 Pi 从自然文案推断出的 failure.code。没有发生修复时调用 next()，其他恢复策略仍可自行决策。
