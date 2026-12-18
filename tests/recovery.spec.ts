@@ -213,4 +213,36 @@ describe('real AgentLoop, Session and native projection', () => {
     expect(h.adapter.requests).toHaveLength(1)
     expect(decisions(h.agent.session)).toHaveLength(1)
   })
+  it('unregisters the previous listener on unload and reinstalls cleanly once', async () => {
+    const h = await setup(['klaude-cl'])
+    const readSpy = vi.spyOn(h.images, 'readImageRequest')
+    await h.fiber.dispose()
+    const disabled = await h.ctx.plugin(recovery, { providers: [] })
+    await h.run()
+    expect(h.adapter.requests).toHaveLength(1)
+    expect(decisions(h.agent.session)).toHaveLength(0)
+    expect(readSpy).toHaveBeenCalledTimes(0)
+    await disabled.dispose()
+    await h.ctx.plugin(recovery, { providers: ['klaude-cl'] })
+    h.adapter.requests = []
+    await h.run()
+    expect(h.adapter.requests).toHaveLength(2)
+    expect(decisions(h.agent.session)).toHaveLength(1)
+    // Both turns remain on the surface (3 non-offloaded images each = 6 reads for one handler).
+    expect(readSpy).toHaveBeenCalledTimes(6)
+  })
+  it('coexists with another prepend request-error handler scoped to a different provider', async () => {
+    const h = await setup(['klaude-cl'])
+    const agyCalls: string[] = []
+    const claudeRead = vi.spyOn(h.images, 'readImageRequest')
+    h.ctx.on('agent/request-error', async ({ provider }, next) => {
+      if (provider !== 'agy-gateway') return next()
+      agyCalls.push(provider)
+      return { kind: 'retry' }
+    }, { prepend: true })
+    await h.run()
+    expect(agyCalls).toEqual([])
+    expect(claudeRead).toHaveBeenCalledTimes(3)
+    expect(decisions(h.agent.session)).toHaveLength(1)
+  })
 })

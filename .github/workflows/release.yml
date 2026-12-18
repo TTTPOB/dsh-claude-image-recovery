@@ -57,4 +57,8 @@ jobs:
             echo 'Release already exists; refusing to overwrite.' >&2
             exit 1
           fi
-          gh release create "$RELEASE_TAG" dsh-claude-image-recovery-*.tgz SHA256SUMS --verify-tag --title "$RELEASE_TAG" --notes 'Opt-in gateway image recovery using the native image/offload projection. Requires a mounted compaction-image-offload plugin and an explicit providers allowlist. Original images and logs are retained.'
+          args=()
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$RELEASE_TAG" dsh-claude-image-recovery-*.tgz SHA256SUMS --verify-tag "${args[@]}" --title "$RELEASE_TAG" --notes 'Opt-in gateway image recovery using the native image/offload projection. Requires a mounted compaction-image-offload plugin and an explicit providers allowlist. Original images and logs are retained.'

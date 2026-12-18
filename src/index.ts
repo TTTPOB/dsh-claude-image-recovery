@@ -1,5 +1,6 @@
 /** Gateway image recovery through the existing durable image/offload projection. */
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-agent'
@@ -9,6 +10,7 @@ import type { ImageOffloadTarget } from '@deepseek-ai/dsh-compaction-image-offlo
 import { parseRepair } from './protocol.ts'
 
 export const name = 'claude-image-recovery'
+export const version: string = String(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version)
 export const inject = ['agents', 'sessions', 'llm', 'attachments']
 export interface Config { providers: string[] }
 export const Config: Schema<Config> = Schema.object({ providers: Schema.array(Schema.string()).required() })

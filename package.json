@@ -1,6 +1,6 @@
 {
   "name": "dsh-claude-image-recovery",
-  "version": "0.1.1",
+  "version": "0.2.0-rc.1",
   "description": "Opt-in gateway image recovery using native durable image offload",
   "type": "module",
   "packageManager": "pnpm@11.28.5",
@@ -13,13 +13,21 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
+    "cordis.patch.yml",
     "README.md",
     "examples"
   ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.tests.json",

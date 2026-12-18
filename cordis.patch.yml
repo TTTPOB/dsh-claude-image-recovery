@@ -1,0 +1,7 @@
+# Override providers in your profile or home patch to enable recovery for selected routes.
+# The profile must already mount @deepseek-ai/dsh-compaction-image-offload.
+- insert:
+    - id: claude-image-recovery
+      name: dsh-claude-image-recovery
+      config:
+        providers: []
