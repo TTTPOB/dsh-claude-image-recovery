@@ -1,6 +1,6 @@
 {
   "name": "dsh-claude-image-recovery",
-  "version": "0.2.0-rc.1",
+  "version": "0.2.0",
   "description": "Opt-in gateway image recovery using native durable image offload",
   "type": "module",
   "packageManager": "pnpm@11.28.5",
